@@ -4,55 +4,59 @@
 const App = {
   views: {},
   currentView: null,
+  entering: false,
   routes: {
-    'today': { view: 'today', auth: true },
-    'log': { view: 'log', auth: true },
-    'run': { view: 'run', auth: true },
-    'prog': { view: 'prog', auth: true },
-    'plan': { view: 'plan', auth: true },
-    'food': { view: 'food', auth: true },
-    'set': { view: 'settings', auth: true },
-    'cal': { view: 'cal', auth: true },
-    'sport': { view: 'sport', auth: true },
-    'fight': { view: 'fight', auth: true },
-    'status': { view: 'leaderboard', auth: true },
-    'titles': { view: 'titles', auth: true },
-    'map': { view: 'map', auth: true },
-    'gps': { view: 'gps', auth: true },
-    'auth': { view: 'auth', auth: false }
+    today: { view: 'today', auth: true },
+    log: { view: 'log', auth: true },
+    run: { view: 'run', auth: true },
+    prog: { view: 'prog', auth: true },
+    plan: { view: 'plan', auth: true },
+    food: { view: 'food', auth: true },
+    set: { view: 'settings', auth: true },
+    cal: { view: 'cal', auth: true },
+    sport: { view: 'sport', auth: true },
+    fight: { view: 'fight', auth: true },
+    status: { view: 'leaderboard', auth: true },
+    titles: { view: 'titles', auth: true },
+    map: { view: 'map', auth: true },
+    gps: { view: 'gps', auth: true },
+    auth: { view: 'auth', auth: false }
   },
 
   async init() {
-    // Initialize i18n
-    const savedLang = Storage.get('fittnis_language', 'local') || 'uz';
-    I18n.init(savedLang);
+    try {
+      const savedLang = Storage.get('fittnis_language', 'local') || 'uz';
+      I18n.init(savedLang);
 
-    // Initialize auth
-    const hasSession = Auth.init();
-    Auth.onAuthChange(user => this.onAuthChange(user));
+      const hasSession = Auth.init();
 
-    // Initialize views
-    this.initViews();
+      this.initViews();
+      this.bindNavigation();
+      this.applyTranslations();
+      Auth.onAuthChange(user => this.onAuthChange(user));
 
-    // Register service worker
-    this.registerSW();
+      // Xato topilguncha service worker o'chirib qo'yildi
+      // this.registerSW();
 
-    // Handle navigation
-    this.bindNavigation();
-
-    // Apply translations
-    this.applyTranslations();
-
-    // Check auth state
-    if (hasSession) {
-      await this.validateAndEnter();
-    } else {
-      this.showAuth();
+      if (hasSession) {
+        await this.validateAndEnter();
+      } else {
+        this.showAuth();
+      }
+    } catch (e) {
+      this.showError(e);
     }
   },
 
+  showError(e) {
+    console.error(e);
+    const box = document.createElement('pre');
+    box.style.cssText = 'position:fixed;inset:auto 0 0 0;z-index:9999;margin:0;padding:12px;max-height:50%;overflow:auto;background:#300;color:#fff;white-space:pre-wrap';
+    box.textContent = 'Xato: ' + (e?.stack || e?.message || e);
+    document.body.appendChild(box);
+  },
+
   initViews() {
-    // Create view instances
     this.views.auth = new AuthView();
     this.views.today = new TodayView();
     this.views.log = new LogView();
@@ -61,17 +65,16 @@ const App = {
     this.views.settings = new SettingsView();
     this.views.leaderboard = new LeaderboardView();
 
-    // Placeholder views for remaining pages
     ['prog', 'plan', 'cal', 'sport', 'fight', 'titles', 'map', 'gps'].forEach(name => {
       this.views[name] = this.createPlaceholderView(name);
     });
 
-    // Initialize all views
     Object.values(this.views).forEach(v => v.init?.());
   },
 
   createPlaceholderView(name) {
-    const el = document.getElementById(`v${name.charAt(0).toUpperCase() + name.slice(1)}`) || document.getElementById(`v${name}`);
+    const el = document.getElementById(`v${name.charAt(0).toUpperCase() + name.slice(1)}`)
+      || document.getElementById(`v${name}`);
     return {
       name,
       el,
@@ -80,46 +83,80 @@ const App = {
       show() { this.el?.classList.add('active'); },
       hide() { this.el?.classList.remove('active'); },
       render() {
-        if (this.el) {
-          this.el.innerHTML = `
-            <div class="card">
-              <div class="card-title">${I18n.t('nav.${name}')}</div>
-              <div class="empty">
-                <p>Bu sahifa hali ishlab chiqilmoqda</p>
-                <button class="btn btn-primary mt-2" onclick="App.navigate('today')">${I18n.t('nav.today')}</button>
-              </div>
+        if (!this.el) return;
+        this.el.innerHTML = `
+          <div class="card">
+            <div class="card-title">${I18n.t(`nav.${name}`)}</div>
+            <div class="empty">
+              <p>Bu sahifa hali ishlab chiqilmoqda</p>
+              <button class="btn btn-primary mt-2" onclick="App.navigate('today')">${I18n.t('nav.today')}</button>
             </div>
-          `;
-        }
+          </div>
+        `;
       }
     };
   },
 
   bindNavigation() {
-    // Bottom nav buttons
     document.querySelectorAll('.nav-btn[data-view]').forEach(btn => {
       btn.addEventListener('click', () => this.navigate(btn.dataset.view));
     });
 
-    // Handle browser back/forward
     window.addEventListener('popstate', e => {
-      if (e.state?.view) {
-        this.switchView(e.state.view, false);
+      if (e.state?.view && Auth.user !== null) {
+        this.switchView(e.state.view);
       }
     });
   },
 
+  navigate(name) {
+    const viewName = this.routes[name]?.view || name;
+    if (!this.views[viewName]) return;
+    this.switchView(viewName);
+    history.pushState({ view: viewName }, '');
+  },
+
+  switchView(name) {
+    const viewName = this.routes[name]?.view || name;
+    const next = this.views[viewName];
+    if (!next) return;
+
+    Object.values(this.views).forEach(v => v.hide?.());
+    next.show?.();
+    next.render?.();
+    this.currentView = viewName;
+
+    document.querySelectorAll('.nav-btn[data-view]').forEach(btn => {
+      const target = this.routes[btn.dataset.view]?.view || btn.dataset.view;
+      btn.classList.toggle('active', target === viewName);
+    });
+  },
+
+  showApp() {
+    const nav = document.querySelector('nav');
+    if (nav) nav.style.display = '';
+    this.switchView('today');
+  },
+
+  showAuth() {
+    const nav = document.querySelector('nav');
+    if (nav) nav.style.display = 'none';
+    this.switchView('auth');
+  },
+
   applyTranslations() {
     document.querySelectorAll('[data-i18n]').forEach(el => {
-      const key = el.dataset.i18n;
-      const params = el.dataset.i18nParams ? JSON.parse(el.dataset.i18nParams) : {};
-      el.textContent = I18n.t(key, params);
+      let params = {};
+      try {
+        params = JSON.parse(el.dataset.i18nParams || '{}');
+      } catch (e) {
+        console.warn('i18n params xato:', e);
+      }
+      el.textContent = I18n.t(el.dataset.i18n, params);
     });
 
-    // Handle placeholders
     document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
-      const key = el.dataset.i18nPlaceholder;
-      el.placeholder = I18n.t(key);
+      el.placeholder = I18n.t(el.dataset.i18nPlaceholder);
     });
   },
 
@@ -132,108 +169,32 @@ const App = {
   },
 
   async validateAndEnter() {
-    const valid = await Auth._validateSession();
-    if (valid) {
-      this.showApp();
-      // Load data for default view
-      await this.views.today.loadData();
-    } else {
+    if (this.entering) return; // qayta-qayta chaqirilishdan himoya
+    this.entering = true;
+    try {
+      const valid = await Auth._validateSession();
+      if (valid) {
+        this.showApp();
+      } else {
+        this.showAuth();
+      }
+    } catch (e) {
       this.showAuth();
+      this.showError(e);
+    } finally {
+      this.entering = false;
     }
-  },
-
-  showAuth() {
-    document.getElementById('authScreen').classList.remove('hidden');
-    document.getElementById('mainApp').classList.add('hidden');
-    this.hideAllViews();
-    this.views.auth.show();
-    this.currentView = 'auth';
-  },
-
-  showApp() {
-    document.getElementById('authScreen').classList.add('hidden');
-    document.getElementById('mainApp').classList.remove('hidden');
-    this.navigate('today', false);
-  },
-
-  navigate(viewName, pushState = true) {
-    const route = this.routes[viewName];
-    if (!route) {
-      console.warn('Unknown view:', viewName);
-      return;
-    }
-
-    // Check auth
-    if (route.auth && !Auth.isAuthenticated()) {
-      this.navigate('auth');
-      return;
-    }
-
-    this.switchView(route.view, pushState);
-  },
-
-  switchView(viewName, pushState = true) {
-    if (this.currentView === viewName) return;
-
-    // Hide current
-    if (this.currentView && this.views[this.currentView]) {
-      this.views[this.currentView].hide();
-    }
-
-    // Show new
-    const view = this.views[viewName];
-    if (view) {
-      view.show();
-      view.render?.();
-      this.currentView = viewName;
-    }
-
-    // Update nav buttons
-    document.querySelectorAll('.nav-btn[data-view]').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.view === viewName);
-    });
-
-    // Push state
-    if (pushState) {
-      history.pushState({ view: viewName }, '', `#${viewName}`);
-    }
-
-    // Update document title
-    const titles = {
-      today: 'Bugun',
-      log: 'Jurnal',
-      run: 'Yugurish',
-      prog: 'Dastur',
-      plan: 'Reja',
-      food: 'Ovqat',
-      settings: 'Sozlamalar',
-      cal: 'Kalendar',
-      sport: 'Sport',
-      fight: 'Jang',
-      leaderboard: 'Reyting',
-      titles: 'Unvonlar',
-      map: 'Xarita',
-      gps: 'GPS'
-    };
-    document.title = `Fittnis • ${titles[viewName] || 'Fittnis'}`;
-  },
-
-  hideAllViews() {
-    Object.values(this.views).forEach(v => v.hide?.());
   },
 
   async registerSW() {
-    if ('serviceWorker' in navigator) {
-      try {
-        await navigator.serviceWorker.register('/sw.js');
-        console.log('SW registered');
-      } catch (e) {
-        console.warn('SW registration failed:', e);
-      }
+    if (!('serviceWorker' in navigator)) return;
+    try {
+      await navigator.serviceWorker.register('./sw.js');
+    } catch (e) {
+      console.warn('SW registration failed:', e);
     }
   },
 
-  // Global action handlers (called from inline onclick)
   editWorkout(id) {
     const workout = Store.get('workouts')?.find(w => w.id === id);
     if (workout) this.views.log.openModal(workout);
@@ -252,16 +213,19 @@ const App = {
   },
 
   viewRun(id) {
-    // Navigate to run detail or map view
     this.navigate('map');
   },
 
   async deleteRun(id) {
     if (!confirm(I18n.t('common.confirm') + '?')) return;
     try {
+      if (typeof API.deleteRun !== 'function') {
+        throw new Error("API.deleteRun funksiyasi hali yo'q");
+      }
       const token = await Auth.getValidToken();
-      // Need API.deleteRun - add if needed
+      await API.deleteRun(token, id);
       await this.views.today.loadTodayData();
+      this.views.today.render();
     } catch (e) {
       alert(e.message);
     }
@@ -280,16 +244,13 @@ const App = {
   }
 };
 
-// Global access for inline handlers
 window.App = App;
 
-// Initialize on DOM ready
 document.addEventListener('DOMContentLoaded', () => App.init());
 
-// Language change listener
 window.addEventListener('langchange', () => {
   App.applyTranslations();
-  Object.values(App.views).forEach(v => v.render?.());
+  App.views[App.currentView]?.render?.();
 });
 
 export default App;
