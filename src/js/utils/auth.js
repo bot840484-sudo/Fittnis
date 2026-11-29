@@ -2,61 +2,71 @@
  * Auth utility - manages user session, tokens, and auth state
  */
 const Auth = {
-  // Current auth state
   user: null,
   session: null,
   token: null,
   refreshToken: null,
 
-  // Callbacks
   _onAuthChange: null,
+  _refreshing: null,
 
+  // Faqat saqlangan sessiyani tiklaydi. Tekshirishni app.js qiladi.
   init() {
-    // Restore from storage
     const stored = Storage.get('fittnis_session', 'local');
     if (stored && stored.token) {
       this.token = stored.token;
       this.refreshToken = stored.refreshToken;
-      this.user = stored.user;
+      this.user = stored.user || null;
       this.session = stored;
-      // Validate token by fetching user
-      this._validateSession();
     }
-    return this.user !== null;
+    return !!this.token;
   },
 
+  // Bu yerda _notifyChange chaqirilmaydi (cheksiz siklning oldini oladi)
   async _validateSession() {
     if (!this.token) return false;
     try {
-      const user = await API.getUser(this.token);
-      this.user = user;
+      this.user = await API.getUser(this.token);
       this._saveSession();
-      this._notifyChange();
       return true;
     } catch (e) {
-      // Try refresh
-      if (this.refreshToken) {
-        return this._tryRefresh();
-      }
+      if (this.refreshToken) return this._tryRefresh();
       this.clear();
       return false;
     }
   },
 
-  async _tryRefresh() {
-    try {
-      const session = await API.refreshToken(this.refreshToken);
-      this.token = session.access_token;
-      this.refreshToken = session.refresh_token;
-      this.user = session.user;
-      this.session = session;
-      this._saveSession();
-      this._notifyChange();
-      return true;
-    } catch (e) {
-      this.clear();
-      return false;
-    }
+  _tryRefresh() {
+    if (this._refreshing) return this._refreshing;
+
+    this._refreshing = (async () => {
+      try {
+        const session = await API.refreshToken(this.refreshToken);
+        if (!session?.access_token) throw new Error('Token kelmadi');
+        this._setSession(session);
+        return true;
+      } catch (e) {
+        this.clear();
+        return false;
+      } finally {
+        this._refreshing = null;
+      }
+    })();
+
+    return this._refreshing;
+  },
+
+  _setSession(session) {
+    this.token = session.access_token;
+    this.refreshToken = session.refresh_token;
+    this.user = session.user || this.user;
+
+    let expiresAt = Date.now() + 3600000;
+    if (session.expires_at) expiresAt = session.expires_at * 1000;
+    else if (session.expires_in) expiresAt = Date.now() + session.expires_in * 1000;
+
+    this.session = { expiresAt };
+    this._saveSession();
   },
 
   _saveSession() {
@@ -64,8 +74,9 @@ const Auth = {
       token: this.token,
       refreshToken: this.refreshToken,
       user: this.user,
-      expiresAt: Date.now() + 3600000 // 1 hour
+      expiresAt: this.session?.expiresAt
     };
+    this.session = data;
     Storage.set('fittnis_session', data, 'local');
   },
 
@@ -79,29 +90,29 @@ const Auth = {
 
   async signUp(email, password, metadata = {}) {
     const session = await API.signUp(email, password, metadata);
-    this.token = session.access_token;
-    this.refreshToken = session.refresh_token;
-    this.user = session.user;
-    this.session = session;
-    this._saveSession();
-    this._notifyChange();
+    // Email tasdiqlash yoqilgan bo'lsa, token kelmasligi mumkin
+    if (session?.access_token) {
+      this._setSession(session);
+      this._notifyChange();
+    }
     return session;
   },
 
   async signIn(email, password) {
     const session = await API.signIn(email, password);
-    this.token = session.access_token;
-    this.refreshToken = session.refresh_token;
-    this.user = session.user;
-    this.session = session;
-    this._saveSession();
+    if (!session?.access_token) throw new Error('Kirishda xato: token kelmadi');
+    this._setSession(session);
     this._notifyChange();
     return session;
   },
 
   async signOut() {
     if (this.token) {
-      try { await API.signOut(this.token); } catch (e) { console.warn('Signout error:', e); }
+      try {
+        await API.signOut(this.token);
+      } catch (e) {
+        console.warn('Signout error:', e);
+      }
     }
     this.clear();
   },
@@ -123,10 +134,8 @@ const Auth = {
     return this.user?.id || null;
   },
 
-  // Get valid token (refresh if needed)
   async getValidToken() {
     if (!this.token) return null;
-    // Check expiry (rough check)
     if (this.session?.expiresAt && Date.now() > this.session.expiresAt - 300000) {
       await this._tryRefresh();
     }
