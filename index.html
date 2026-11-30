@@ -16,7 +16,7 @@
   }
   window.addEventListener('error', function (e) {
     if (e.message) show('XATO: ' + e.message + '\n' + e.filename + ' qator: ' + e.lineno);
-    else show('YUKLANMADI: ' + (e.target.src || e.target.href || e.target.tagName));
+        else if (e.target.tagName !== 'IMG') show('YUKLANMADI: ' + (e.target.src || e.target.href || e.target.tagName));
   }, true);
   window.addEventListener('unhandledrejection', function (e) {
     show('XATO: ' + (e.reason && (e.reason.message || e.reason)));
