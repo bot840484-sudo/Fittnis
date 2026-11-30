@@ -252,5 +252,22 @@ window.addEventListener('langchange', () => {
   App.applyTranslations();
   App.views[App.currentView]?.render?.();
 });
+// Ekranni ochish tuzatmasi
+function openScreen(id) {
+  ['authScreen', 'mainApp'].forEach(x => {
+    document.getElementById(x)?.classList.toggle('hidden', x !== id);
+  });
+}
 
+const oldShowAuth = App.showAuth;
+App.showAuth = function (...args) {
+  openScreen('authScreen');
+  return oldShowAuth?.apply(this, args);
+};
+
+const oldShowApp = App.showApp;
+App.showApp = function (...args) {
+  openScreen('mainApp');
+  return oldShowApp?.apply(this, args);
+};
 export default App;
