@@ -4,80 +4,133 @@
 class AuthView extends ViewBase {
   constructor() {
     super('auth', document.getElementById('authScreen'));
-    this.mode = 'login'; // 'login' | 'register'
+    this.mode = 'login';
+    this._bound = false;
+  }
+
+  init() {
+    super.init?.();
+    this._bind();
   }
 
   bindEvents() {
-    // Tab switching
-    this.$$('#authTabs .auth-tab').forEach(tab => {
-      tab.addEventListener('click', () => this.switchMode(tab.dataset.mode));
+    this._bind();
+  }
+
+  _tr(key, fallback) {
+    try {
+      const v = I18n.t(key);
+      return v && v !== key ? v : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  _bind() {
+    if (this._bound) return;
+    this._bound = true;
+
+    // Tepadagi tablar VA pastdagi "Ro'yxatdan o'tish / Kirish" tugmalari
+    document.querySelectorAll('#authScreen [data-mode]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.preventDefault();
+        this.switchMode(btn.dataset.mode);
+      });
     });
 
-    // Forms
-    this.$('#loginForm').addEventListener('submit', e => this.handleLogin(e));
-    this.$('#registerForm').addEventListener('submit', e => this.handleRegister(e));
+    document.getElementById('loginForm')
+      ?.addEventListener('submit', e => this.handleLogin(e));
+    document.getElementById('registerForm')
+      ?.addEventListener('submit', e => this.handleRegister(e));
   }
 
   switchMode(mode) {
     this.mode = mode;
-    this.$$('#authTabs .auth-tab').forEach(t => t.classList.toggle('active', t.dataset.mode === mode));
-    this.$('#loginForm').classList.toggle('hidden', mode !== 'login');
-    this.$('#registerForm').classList.toggle('hidden', mode !== 'register');
-    this.clearError('auth');
+    document.querySelectorAll('#authTabs .auth-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.mode === mode);
+    });
+    document.getElementById('loginForm')?.classList.toggle('hidden', mode !== 'login');
+    document.getElementById('registerForm')?.classList.toggle('hidden', mode !== 'register');
+    this._showError('login', '');
+    this._showError('register', '');
+  }
+
+  _showError(form, msg) {
+    const id = form === 'login' ? 'authErrorLogin' : 'authErrorRegister';
+    const el = document.getElementById(id);
+    if (el) el.textContent = msg || '';
+  }
+
+  _busy(form, on) {
+    const btn = document.getElementById(form === 'login' ? 'btnLogin' : 'btnRegister');
+    if (!btn) return;
+    btn.disabled = on;
+    btn.querySelector('.btn-text')?.classList.toggle('hidden', on);
+    btn.querySelector('.btn-loading')?.classList.toggle('hidden', !on);
+  }
+
+  _friendly(err, fallback) {
+    const m = String(err?.message || '');
+    if (/invalid login credentials/i.test(m)) return "Email yoki parol noto'g'ri";
+    if (/already registered|already been registered/i.test(m)) return "Bu email allaqachon ro'yxatdan o'tgan";
+    if (/email not confirmed/i.test(m)) return 'Avval emailingizni tasdiqlang';
+    if (/failed to fetch|networkerror/i.test(m)) return 'Internet yoki server bilan ulanishda xato';
+    if (/invalid api key|apikey/i.test(m)) return "Supabase kaliti noto'g'ri";
+    return m || fallback;
   }
 
   async handleLogin(e) {
     e.preventDefault();
-    const email = this.$('#loginEmail').value.trim();
-    const password = this.$('#loginPassword').value;
+    const email = document.getElementById('loginEmail').value.trim();
+    const password = document.getElementById('loginPassword').value;
 
     if (!email || !password) {
-      this.setError('auth', this.t('auth.error.invalid'));
+      this._showError('login', this._tr('auth.error.invalid', 'Email va parolni kiriting'));
       return;
     }
 
-    this.setLoading('auth', true);
-    this.clearError('auth');
-
+    this._busy('login', true);
+    this._showError('login', '');
     try {
       await Auth.signIn(email, password);
-      // Auth.onAuthChange will handle navigation
     } catch (err) {
-      this.setError('auth', err.message || this.t('auth.error.invalid'));
+      this._showError('login', this._friendly(err, "Kirib bo'lmadi"));
     } finally {
-      this.setLoading('auth', false);
+      this._busy('login', false);
     }
   }
 
   async handleRegister(e) {
     e.preventDefault();
-    const name = this.$('#regName').value.trim();
-    const email = this.$('#regEmail').value.trim();
-    const password = this.$('#regPassword').value;
-    const confirm = this.$('#regConfirm').value;
+    const name = document.getElementById('regName').value.trim();
+    const email = document.getElementById('regEmail').value.trim();
+    const password = document.getElementById('regPassword').value;
+    const confirm = document.getElementById('regConfirm').value;
 
     if (!name || !email || !password) {
-      this.setError('auth', this.t('auth.error.invalid'));
+      this._showError('register', 'Hamma maydonlarni to‘ldiring');
       return;
     }
     if (password.length < 6) {
-      this.setError('auth', this.t('auth.error.weakPassword'));
+      this._showError('register', 'Parol kamida 6 belgi bo‘lsin');
       return;
     }
     if (password !== confirm) {
-      this.setError('auth', this.t('auth.error.invalid')); // reuse
+      this._showError('register', 'Parollar bir xil emas');
       return;
     }
 
-    this.setLoading('auth', true);
-    this.clearError('auth');
-
+    this._busy('register', true);
+    this._showError('register', '');
     try {
-      await Auth.signUp(email, password, { full_name: name });
+      const session = await Auth.signUp(email, password, { full_name: name });
+      if (!session?.access_token) {
+        this._showError('register', 'Hisob yaratildi. Emailingizni tasdiqlab, keyin Kirish orqali kiring.');
+      }
     } catch (err) {
-      this.setError('auth', err.message || this.t('auth.error.emailExists'));
+      this._showError('register', this._friendly(err, "Ro'yxatdan o'tib bo'lmadi"));
     } finally {
-      this.setLoading('auth', false);
+      this._busy('register', false);
     }
   }
 }
