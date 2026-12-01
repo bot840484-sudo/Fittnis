@@ -5,7 +5,7 @@
 const API = {
   // Supabase config - URL is public, key should be anon key only
   supabaseUrl: 'https://vobzqkxoqiwpwngervqg.supabase.co',
-  supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZvYnpxa3hvcWl3cHduZ2VydnFnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzU4NzYwNjQsImV4cCI6MjA1MTQ1MjA2NH0.Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8Ej8E', // REPLACE with your actual anon key
+  supabaseAnonKey: 'sb_publishable_UI7x4pxxHGu2lvDJWcaFhA_krp9yC2e', // REPLACE with your actual anon key
 
   // Backend proxy URL for AI calls (to be deployed separately)
   // This keeps API keys out of frontend
