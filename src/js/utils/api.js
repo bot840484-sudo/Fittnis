@@ -4,7 +4,7 @@
  */
 const API = {
   // Supabase config - URL is public, key should be anon key only
-  supabaseUrl: 'https://jevbpfbgkjvdqjosyujv.supabase.co',
+ supabaseUrl: 'https://jevbpfbgkjvdqjosyujv.supabase.co',
   supabaseAnonKey: 'sb_publishable_PlKwnmUKE2rAXkadme1zlw_LoQUuga2', // REPLACE with your actual anon key
 
   // Backend proxy URL for AI calls (to be deployed separately)
