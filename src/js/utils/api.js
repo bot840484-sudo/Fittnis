@@ -1,27 +1,20 @@
 /**
  * API utility - Supabase client and AI proxy calls
- * All sensitive keys should be in environment variables / backend proxy
  */
 const API = {
-  // Supabase config - URL is public, key should be anon key only
- supabaseUrl: 'https://jevbpfbgkjvdqjosyujv.supabase.co',
-  supabaseAnonKey: 'sb_publishable_PlKwnmUKE2rAXkadme1zlw_LoQUuga2', // REPLACE with your actual anon key
+  supabaseUrl: 'https://jevbpfbgkjvdqjosyujv.supabase.co',
+  supabaseAnonKey: 'sb_publishable_PlKwnmUKE2rAXkadme1zlw_LoQUuga2',
 
-  // Backend proxy URL for AI calls (to be deployed separately)
-  // This keeps API keys out of frontend
-  aiProxyUrl: '', // e.g., 'https://your-proxy.vercel.app/api/ai'
+  aiProxyUrl: '',
 
-  // Headers for Supabase
   _sbHeaders() {
     return {
       'apikey': this.supabaseAnonKey,
       'Authorization': `Bearer ${this.supabaseAnonKey}`,
-      'Content-Type': 'application/json',
-      'Prefer': 'return=minimal'
+      'Content-Type': 'application/json'
     };
   },
 
-  // Auth headers with user token
   _authHeaders(token) {
     return {
       'apikey': this.supabaseAnonKey,
@@ -31,19 +24,27 @@ const API = {
     };
   },
 
-  // Generic fetch with error handling
   async _fetch(url, options = {}) {
+    let res;
     try {
-      const res = await fetch(url, options);
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ message: res.statusText }));
-        throw new Error(err.message || `HTTP ${res.status}`);
-      }
-      return res.json();
+      res = await fetch(url, options);
     } catch (e) {
-      console.error('API error:', e);
-      throw e;
+      console.error('API tarmoq xatosi:', e);
+      throw new Error('Serverga ulanib bo‘lmadi (Failed to fetch)');
     }
+
+    const text = await res.text();
+    let data = null;
+    if (text) {
+      try { data = JSON.parse(text); } catch { data = { message: text }; }
+    }
+
+    if (!res.ok) {
+      const msg = data?.msg || data?.error_description || data?.message || data?.hint || `HTTP ${res.status}`;
+      console.error('API xato:', res.status, data);
+      throw new Error(msg);
+    }
+    return data;
   },
 
   // ===== AUTH =====
@@ -85,7 +86,6 @@ const API = {
   },
 
   // ===== DATABASE (RLS protected) =====
-  // Table: workouts
   async getWorkouts(token, userId) {
     return this._fetch(`${this.supabaseUrl}/rest/v1/workouts?user_id=eq.${userId}&order=date.desc`, {
       headers: this._authHeaders(token)
@@ -115,7 +115,6 @@ const API = {
     });
   },
 
-  // Table: runs (GPS tracks)
   async getRuns(token, userId) {
     return this._fetch(`${this.supabaseUrl}/rest/v1/runs?user_id=eq.${userId}&order=started_at.desc`, {
       headers: this._authHeaders(token)
@@ -130,7 +129,13 @@ const API = {
     });
   },
 
-  // Table: food_logs
+  async deleteRun(token, id) {
+    return this._fetch(`${this.supabaseUrl}/rest/v1/runs?id=eq.${id}`, {
+      method: 'DELETE',
+      headers: this._authHeaders(token)
+    });
+  },
+
   async getFoodLogs(token, userId, date) {
     let url = `${this.supabaseUrl}/rest/v1/food_logs?user_id=eq.${userId}&order=logged_at.desc`;
     if (date) url += `&date=eq.${date}`;
@@ -152,7 +157,6 @@ const API = {
     });
   },
 
-  // Table: user_settings
   async getSettings(token, userId) {
     return this._fetch(`${this.supabaseUrl}/rest/v1/user_settings?user_id=eq.${userId}&select=*`, {
       headers: this._authHeaders(token)
@@ -167,7 +171,6 @@ const API = {
     });
   },
 
-  // Table: user_stats (for leaderboard)
   async getUserStats(token, userId) {
     return this._fetch(`${this.supabaseUrl}/rest/v1/user_stats?user_id=eq.${userId}&select=*`, {
       headers: this._authHeaders(token)
@@ -184,7 +187,6 @@ const API = {
 
   // ===== LEADERBOARD =====
   async getLeaderboard(token, limit = 50) {
-    // Uses a Postgres function or view for efficient ranking
     return this._fetch(`${this.supabaseUrl}/rest/v1/rpc/get_leaderboard?limit=${limit}`, {
       method: 'POST',
       headers: this._authHeaders(token)
@@ -192,13 +194,14 @@ const API = {
   },
 
   async getMyRank(token, userId) {
-    return this._fetch(`${this.supabaseUrl}/rest/v1/rpc/get_user_rank?p_user_id=${userId}`, {
+    return this._fetch(`${this.supabaseUrl}/rest/v1/rpc/get_user_rank`, {
       method: 'POST',
-      headers: this._authHeaders(token)
+      headers: this._authHeaders(token),
+      body: JSON.stringify({ p_user_id: userId })
     });
   },
 
-  // ===== AI PROXY (secure - keys on backend) =====
+  // ===== AI PROXY =====
   async aiGenerateWorkout(token, prompt, userProfile) {
     if (!this.aiProxyUrl) throw new Error('AI proxy not configured');
     return this._fetch(`${this.aiProxyUrl}/workout`, {
